@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1d5a40">
+<title>Pantry Scan</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--basil:#1d5a40;--tom:#cf3f26;--ink:#15201a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;color:#fff;font:16px/1.4 Rubik,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;cursor:pointer;border:0}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+.top{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(#000c,#0000)}
+.top h1{font-size:20px}
+.count{background:#fff2;border-radius:999px;padding:6px 12px;font-weight:500}
+.frame{position:fixed;left:8%;right:8%;top:32%;height:22%;border:3px solid #fffc;border-radius:18px;box-shadow:0 0 0 2000px #0006}
+.frame::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:var(--tom);animation:sw 1.6s ease-in-out infinite alternate}
+@keyframes sw{from{transform:translateY(-40px)}to{transform:translateY(40px)}}
+.hint{position:fixed;left:0;right:0;top:calc(54% + 16px);text-align:center;color:#fffd}
+.bottom{position:fixed;left:0;right:0;bottom:0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);display:grid;gap:10px;background:linear-gradient(#0000,#000d 30%)}
+.card{background:#fff;color:var(--ink);border-radius:18px;padding:14px 16px;display:none}
+.card.on{display:block;animation:up .18s ease-out}
+@keyframes up{from{transform:translateY(20px);opacity:0}}
+.card .nm{font-weight:700;font-size:19px}
+.card .code{color:#5b6a60;font-size:13px;margin-top:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.btn{min-height:52px;border-radius:14px;font-weight:700;font-size:17px}
+.add{background:var(--basil);color:#fff}.skip{background:#e9eeea;color:var(--ink)}
+.done{background:#fff;color:var(--ink)}
+.done[disabled]{opacity:.5}
+.err{position:fixed;inset:0;display:none;place-items:center;padding:24px;text-align:center;background:#101512}
+.err.on{display:grid}
+.err p{margin:10px 0 18px;color:#cfd8d2}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<video id="cam" playsinline muted autoplay></video>
+<div class="top"><h1>Pantry Scan</h1><span class="count" id="count">0 added</span></div>
+<div class="frame" aria-hidden="true"></div>
+<p class="hint" id="hint">Point at a barcode</p>
+<div class="bottom">
+  <div class="card" id="card" role="dialog" aria-live="polite">
+    <div class="nm" id="nm">…</div><div class="code" id="code"></div>
+    <div class="row"><button class="btn skip" id="skip">Skip</button><button class="btn add" id="add">Add</button></div>
+  </div>
+  <button class="btn done" id="done" disabled>Done, back to the kitchen</button>
+</div>
+<div class="err" id="err"><div><h2>Camera needed</h2><p id="errMsg">Allow camera access for this page in Safari, then reload.</p><button class="btn add" style="padding:0 24px" onclick="location.reload()">Try again</button></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+{
+const APP='https://claude.ai/artifact/3GEKfKn9GEekQU8KpGzjta';
+const $=s=>document.getElementById(s);
+const items=[];let current=null,paused=false,lastCode='',lastAt=0;
+const slug=s=>String(s||'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+function updateCount(){const n=items.length;$('count').textContent=n+' added';$('done').disabled=!n;$('done').textContent=n?`Done, add ${n} to the kitchen`:'Done, back to the kitchen'}
+async function lookup(code){
+  try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'?fields=product_name,brands,quantity',{signal:AbortSignal.timeout(5000)});
+    const j=await r.json();const p=j&&j.product||{};
+    const name=[p.brands&&!String(p.product_name||'').toLowerCase().includes(String(p.brands).split(',')[0].toLowerCase())?String(p.brands).split(',')[0]:'',p.product_name,p.quantity].filter(Boolean).join(' ').trim();
+    return name}catch(e){return ''}
+}
+async function onCode(code){
+  const now=Date.now();if(paused||(code===lastCode&&now-lastAt<2500))return;
+  lastCode=code;lastAt=now;paused=true;
+  if(navigator.vibrate)navigator.vibrate(40);
+  current={code,name:''};$('nm').textContent='Looking it up…';$('code').textContent=code;$('card').classList.add('on');$('hint').textContent='';
+  const name=await lookup(code);if(!current||current.code!==code)return;
+  current.name=name;$('nm').textContent=name||'Unknown item (name it in the kitchen)';
+}
+function close(){$('card').classList.remove('on');current=null;$('hint').textContent='Point at a barcode';setTimeout(()=>{paused=false},400)}
+$('add').onclick=()=>{if(current){items.push(current);updateCount()}close()};
+$('skip').onclick=close;
+$('done').onclick=()=>{
+  const h='scan---'+items.map(i=>i.code+(i.name?'--'+slug(i.name):'')).join('---');
+  location.href=APP+'#'+h;
+};
+(async()=>{
+  try{
+    const Z=window.ZXing;const hints=new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E,Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.CODE_128]);
+    const reader=new Z.BrowserMultiFormatReader(hints,300);
+    await reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},$('cam'),(res)=>{if(res)onCode(res.getText())});
+  }catch(e){$('errMsg').textContent=(e&&e.name==='NotAllowedError')?'Camera access was blocked. In Safari tap aA → Website Settings → Camera → Allow, then try again.':'Couldn’t start the camera here. Open this page in Safari.';$('err').classList.add('on')}
+})();
+updateCount();
+}
+</script>
+</body></html>
