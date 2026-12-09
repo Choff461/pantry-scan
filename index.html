@@ -86,18 +86,18 @@ function copyText(t){try{if(navigator.clipboard&&navigator.clipboard.writeText)r
 function showLast(){const l=LS.get('ps.last');if(!l||!l.items||!l.items.length||Date.now()-l.at>864e5){$('last').classList.remove('on');return}
   $('lastT').textContent='Last scan: '+l.items.length+' item'+(l.items.length>1?'s':'')+' · '+ago(l.at);$('last').classList.add('on')}
 const wait=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(false),ms))]);
-$('resend').onclick=async()=>{const l=LS.get('ps.last');if(!l)return;const h=mkHash(l.items,l.id);await wait(copyText(h),700);location.href=APP+'#'+h};
+$('resend').onclick=async()=>{const l=LS.get('ps.last');if(!l)return;const h=mkHash(l.items,l.id);const ok=await wait(copyText(h),900);if(!ok&&l.items.length>1){$('lastS').textContent='Couldn’t copy for you. Tap Copy, then go back to the kitchen.';return}location.href=APP+'#'+(l.items.length>1?'bring':h)};
 $('copy').onclick=async()=>{const l=LS.get('ps.last');if(!l)return;const ok=await copyText(mkHash(l.items,l.id));$('lastS').textContent=ok?'Copied. In the kitchen, open Add and tap “Bring them in”.':'Hold the text below, tap Select All, then Copy.';if(!ok){const t=$('raw');t.value=mkHash(l.items,l.id);t.hidden=false;t.focus();t.select()}};
 $('lastX').onclick=()=>{LS.del('ps.last');showLast()};
 $('done').onclick=async()=>{
-  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6),h=mkHash(items,id);
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6),h=mkHash(items,id),many=items.length>1;
   LS.set('ps.last',{id,at:Date.now(),items:items.slice()});LS.del('ps.items');
   $('done').disabled=true;$('done').textContent='Sending to the kitchen…';
   const ok=await wait(copyText(h),900);
   items.length=0;updateCount();showLast();
   if(!ok){$('lastS').textContent='Couldn’t copy for you. Tap Copy, then go back to the kitchen.';return}
   $('lastS').textContent='Copied. In the kitchen, tap “Bring them in” on Add.';
-  location.href=APP+'#'+h;
+  location.href=APP+'#'+(many?'bring':h);
 };
 (async()=>{
   try{
