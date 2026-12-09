@@ -22,6 +22,7 @@ button{font:inherit;cursor:pointer;border:0}
 .card{background:#fff;color:var(--ink);border-radius:18px;padding:14px 16px;display:none}
 .card.on{display:block;animation:up .18s ease-out}
 @keyframes up{from{transform:translateY(20px);opacity:0}}
+.card .hd{display:flex;gap:12px;align-items:center}.card .hd img{width:64px;height:64px;object-fit:contain;border-radius:12px;background:#f3f5f3;flex:0 0 auto}
 .card .nm{font-weight:700;font-size:19px}
 .card .code{color:#5b6a60;font-size:13px;margin-top:2px}
 .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
@@ -42,7 +43,7 @@ button{font:inherit;cursor:pointer;border:0}
 <p class="hint" id="hint">Point at a barcode</p>
 <div class="bottom">
   <div class="card" id="card" role="dialog" aria-live="polite">
-    <div class="nm" id="nm">…</div><div class="code" id="code"></div>
+    <div class="hd"><img id="pic" alt="" hidden onerror="this.hidden=true"><div><div class="nm" id="nm">…</div><div class="code" id="code"></div></div></div>
     <div class="row"><button class="btn skip" id="skip">Skip</button><button class="btn used" id="used">Used it</button><button class="btn add" id="add">Add</button></div>
   </div>
   <button class="btn done" id="done" disabled>Done, back to the kitchen</button>
@@ -60,18 +61,19 @@ let current=null,paused=false,lastCode='',lastAt=0;
 const slug=s=>String(s||'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
 function updateCount(){const a=items.filter(i=>!i.used).length,u=items.length-a,p=[];if(a)p.push(a+' added');if(u)p.push(u+' used');$('count').textContent=p.join(' · ')||'0 scanned';$('done').disabled=!items.length;if(items.length)LS.set('ps.items',{at:Date.now(),items});else LS.del('ps.items');$('done').textContent=items.length?'Done: '+p.join(', '):'Done, back to the kitchen'}
 async function lookup(code){
-  try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'?fields=product_name,brands,quantity',{signal:AbortSignal.timeout(5000)});
+  try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'?fields=product_name,brands,quantity,image_front_small_url',{signal:AbortSignal.timeout(5000)});
     const j=await r.json();const p=j&&j.product||{};
     const name=[p.brands&&!String(p.product_name||'').toLowerCase().includes(String(p.brands).split(',')[0].toLowerCase())?String(p.brands).split(',')[0]:'',p.product_name,p.quantity].filter(Boolean).join(' ').trim();
-    return name}catch(e){return ''}
+    return {name,img:/^https:\/\//.test(p.image_front_small_url||'')?p.image_front_small_url:''}}catch(e){return {name:'',img:''}}
 }
 async function onCode(code){
   const now=Date.now();if(paused||(code===lastCode&&now-lastAt<2500))return;
   lastCode=code;lastAt=now;paused=true;
   if(navigator.vibrate)navigator.vibrate(40);
   current={code,name:''};$('nm').textContent='Looking it up…';$('code').textContent=code;$('card').classList.add('on');$('hint').textContent='';
-  const name=await lookup(code);if(!current||current.code!==code)return;
-  current.name=name;$('nm').textContent=name||'Unknown item (name it in the kitchen)';
+  $('pic').hidden=true;$('pic').removeAttribute('src');
+  const {name,img}=await lookup(code);if(!current||current.code!==code)return;
+  current.name=name;if(img){$('pic').src=img;$('pic').hidden=false}$('nm').textContent=name||'Unknown item (name it in the kitchen)';
 }
 function close(){$('card').classList.remove('on');current=null;$('hint').textContent='Point at a barcode';setTimeout(()=>{paused=false},400)}
 $('add').onclick=()=>{if(current){items.push(current);updateCount()}close()};
