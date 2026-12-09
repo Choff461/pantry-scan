@@ -107,8 +107,10 @@ $('done').onclick=async()=>{
     await reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},$('cam'),(res)=>{if(res)onCode(res.getText())});
   }catch(e){$('errMsg').textContent=(e&&e.name==='NotAllowedError')?'Camera access was blocked. In Safari tap aA → Website Settings → Camera → Allow, then try again.':'Couldn’t start the camera here. Open this page in Safari.';$('err').classList.add('on')}
 })();
-updateCount();showLast();
-addEventListener('pageshow',e=>{if(!e.persisted)return;items.length=0;const o=LS.get('ps.items');if(o&&Array.isArray(o.items))items.push(...o.items);updateCount();showLast()});
+function gotCheck(){const m=/^#got-([A-Za-z0-9]+)$/.exec(location.hash);if(!m)return;try{history.replaceState(null,'',location.pathname)}catch(e){}const l=LS.get('ps.last');if(l&&l.id===m[1])LS.del('ps.last')}
+gotCheck();updateCount();showLast();
+addEventListener('hashchange',()=>{gotCheck();showLast()});
+addEventListener('pageshow',e=>{if(!e.persisted)return;gotCheck();items.length=0;const o=LS.get('ps.items');if(o&&Array.isArray(o.items))items.push(...o.items);updateCount();showLast()});
 }
 </script>
 </body></html>
