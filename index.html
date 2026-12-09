@@ -38,7 +38,8 @@ button{font:inherit;cursor:pointer;border:0}
 </style></head><body>
 <video id="cam" playsinline muted autoplay></video>
 <div class="top"><h1>Pantry Scan</h1><span class="count" id="count">0 scanned</span></div>
-<div class="last" id="last"><span><b id="lastT"></b><small id="lastS">Didn’t show up in the kitchen?</small></span><button id="resend">Send again</button><button class="alt" id="copy">Copy</button><button class="x" id="lastX" aria-label="Dismiss">✕</button></div>
+<div class="last" id="last"><span><b id="lastT"></b><small id="lastS">Not in the kitchen? Tap “Bring them in” on Add.</small></span><button id="resend">Send again</button><button class="alt" id="copy">Copy</button><button class="x" id="lastX" aria-label="Dismiss">✕</button></div>
+<textarea id="raw" readonly hidden style="position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 150px);height:90px;border-radius:12px;padding:10px;font:13px/1.3 monospace;z-index:5"></textarea>
 <div class="frame" aria-hidden="true"></div>
 <p class="hint" id="hint">Point at a barcode</p>
 <div class="bottom">
@@ -84,13 +85,18 @@ const ago=ms=>{const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m
 function copyText(t){try{if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t).then(()=>true,()=>false)}catch(e){}return Promise.resolve(false)}
 function showLast(){const l=LS.get('ps.last');if(!l||!l.items||!l.items.length||Date.now()-l.at>864e5){$('last').classList.remove('on');return}
   $('lastT').textContent='Last scan: '+l.items.length+' item'+(l.items.length>1?'s':'')+' · '+ago(l.at);$('last').classList.add('on')}
-$('resend').onclick=()=>{const l=LS.get('ps.last');if(!l)return;const h=mkHash(l.items,l.id);copyText(h);location.href=APP+'#'+h};
-$('copy').onclick=async()=>{const l=LS.get('ps.last');if(!l)return;const ok=await copyText(mkHash(l.items,l.id));$('lastS').textContent=ok?'Copied. In the kitchen, paste it into the Add box.':'Couldn’t copy on this phone.'};
+const wait=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(false),ms))]);
+$('resend').onclick=async()=>{const l=LS.get('ps.last');if(!l)return;const h=mkHash(l.items,l.id);await wait(copyText(h),700);location.href=APP+'#'+h};
+$('copy').onclick=async()=>{const l=LS.get('ps.last');if(!l)return;const ok=await copyText(mkHash(l.items,l.id));$('lastS').textContent=ok?'Copied. In the kitchen, open Add and tap “Bring them in”.':'Hold the text below, tap Select All, then Copy.';if(!ok){const t=$('raw');t.value=mkHash(l.items,l.id);t.hidden=false;t.focus();t.select()}};
 $('lastX').onclick=()=>{LS.del('ps.last');showLast()};
-$('done').onclick=()=>{
+$('done').onclick=async()=>{
   const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6),h=mkHash(items,id);
   LS.set('ps.last',{id,at:Date.now(),items:items.slice()});LS.del('ps.items');
-  copyText(h);
+  $('done').disabled=true;$('done').textContent='Sending to the kitchen…';
+  const ok=await wait(copyText(h),900);
+  items.length=0;updateCount();showLast();
+  if(!ok){$('lastS').textContent='Couldn’t copy for you. Tap Copy, then go back to the kitchen.';return}
+  $('lastS').textContent='Copied. In the kitchen, tap “Bring them in” on Add.';
   location.href=APP+'#'+h;
 };
 (async()=>{
