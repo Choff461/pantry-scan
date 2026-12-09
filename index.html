@@ -29,6 +29,7 @@ button{font:inherit;cursor:pointer;border:0}
 .add{background:var(--basil);color:#fff}.skip{background:#e9eeea;color:var(--ink)}.used{background:#fbe3dc;color:#8a2412}
 .done{background:#fff;color:var(--ink)}
 .done[disabled]{opacity:.5}
+.last{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 58px);display:none;align-items:center;gap:8px;background:#fff;color:var(--ink);border-radius:14px;padding:10px 12px;font-size:14px;box-shadow:0 4px 18px #0006}.last.on{display:flex}.last span{flex:1;min-width:0}.last b{display:block}.last button{min-height:40px;padding:0 12px;border-radius:10px;font-weight:700;font-size:14px;background:var(--basil);color:#fff}.last button.alt{background:#e9eeea;color:var(--ink)}.last button.x{background:none;color:#5b6a60;padding:0 6px;font-size:18px}
 .err{position:fixed;inset:0;display:none;place-items:center;padding:24px;text-align:center;background:#101512}
 .err.on{display:grid}
 .err p{margin:10px 0 18px;color:#cfd8d2}
@@ -36,6 +37,7 @@ button{font:inherit;cursor:pointer;border:0}
 </style></head><body>
 <video id="cam" playsinline muted autoplay></video>
 <div class="top"><h1>Pantry Scan</h1><span class="count" id="count">0 scanned</span></div>
+<div class="last" id="last"><span><b id="lastT"></b><small id="lastS">Didn’t show up in the kitchen?</small></span><button id="resend">Send again</button><button class="alt" id="copy">Copy</button><button class="x" id="lastX" aria-label="Dismiss">✕</button></div>
 <div class="frame" aria-hidden="true"></div>
 <p class="hint" id="hint">Point at a barcode</p>
 <div class="bottom">
@@ -52,9 +54,11 @@ button{font:inherit;cursor:pointer;border:0}
 {
 const APP='https://claude.ai/artifact/3GEKfKn9GEekQU8KpGzjta';
 const $=s=>document.getElementById(s);
-const items=[];let current=null,paused=false,lastCode='',lastAt=0;
+const LS={get(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const items=[];{const o=LS.get('ps.items');if(o&&Array.isArray(o.items)&&Date.now()-o.at<432e5)items.push(...o.items)}
+let current=null,paused=false,lastCode='',lastAt=0;
 const slug=s=>String(s||'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
-function updateCount(){const a=items.filter(i=>!i.used).length,u=items.length-a,p=[];if(a)p.push(a+' added');if(u)p.push(u+' used');$('count').textContent=p.join(' · ')||'0 scanned';$('done').disabled=!items.length;$('done').textContent=items.length?'Done: '+p.join(', '):'Done, back to the kitchen'}
+function updateCount(){const a=items.filter(i=>!i.used).length,u=items.length-a,p=[];if(a)p.push(a+' added');if(u)p.push(u+' used');$('count').textContent=p.join(' · ')||'0 scanned';$('done').disabled=!items.length;if(items.length)LS.set('ps.items',{at:Date.now(),items});else LS.del('ps.items');$('done').textContent=items.length?'Done: '+p.join(', '):'Done, back to the kitchen'}
 async function lookup(code){
   try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'?fields=product_name,brands,quantity',{signal:AbortSignal.timeout(5000)});
     const j=await r.json();const p=j&&j.product||{};
@@ -73,8 +77,18 @@ function close(){$('card').classList.remove('on');current=null;$('hint').textCon
 $('add').onclick=()=>{if(current){items.push(current);updateCount()}close()};
 $('used').onclick=()=>{if(current){items.push({...current,used:true});updateCount()}close()};
 $('skip').onclick=close;
+const mkHash=(list,id)=>'scan---'+list.map(i=>(i.used?'u':'')+i.code+(i.name?'--'+slug(i.name):'')).join('---')+'---id--'+id;
+const ago=ms=>{const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' hr ago'};
+function copyText(t){try{if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t).then(()=>true,()=>false)}catch(e){}return Promise.resolve(false)}
+function showLast(){const l=LS.get('ps.last');if(!l||!l.items||!l.items.length||Date.now()-l.at>864e5){$('last').classList.remove('on');return}
+  $('lastT').textContent='Last scan: '+l.items.length+' item'+(l.items.length>1?'s':'')+' · '+ago(l.at);$('last').classList.add('on')}
+$('resend').onclick=()=>{const l=LS.get('ps.last');if(!l)return;const h=mkHash(l.items,l.id);copyText(h);location.href=APP+'#'+h};
+$('copy').onclick=async()=>{const l=LS.get('ps.last');if(!l)return;const ok=await copyText(mkHash(l.items,l.id));$('lastS').textContent=ok?'Copied. In the kitchen, paste it into the Add box.':'Couldn’t copy on this phone.'};
+$('lastX').onclick=()=>{LS.del('ps.last');showLast()};
 $('done').onclick=()=>{
-  const h='scan---'+items.map(i=>(i.used?'u':'')+i.code+(i.name?'--'+slug(i.name):'')).join('---');
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6),h=mkHash(items,id);
+  LS.set('ps.last',{id,at:Date.now(),items:items.slice()});LS.del('ps.items');
+  copyText(h);
   location.href=APP+'#'+h;
 };
 (async()=>{
@@ -85,7 +99,8 @@ $('done').onclick=()=>{
     await reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},$('cam'),(res)=>{if(res)onCode(res.getText())});
   }catch(e){$('errMsg').textContent=(e&&e.name==='NotAllowedError')?'Camera access was blocked. In Safari tap aA → Website Settings → Camera → Allow, then try again.':'Couldn’t start the camera here. Open this page in Safari.';$('err').classList.add('on')}
 })();
-updateCount();
+updateCount();showLast();
+addEventListener('pageshow',e=>{if(!e.persisted)return;items.length=0;const o=LS.get('ps.items');if(o&&Array.isArray(o.items))items.push(...o.items);updateCount();showLast()});
 }
 </script>
 </body></html>
